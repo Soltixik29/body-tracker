@@ -2,142 +2,195 @@
 <html lang="cs">
 <head>
 <meta charset="UTF-8" />
-<title>Advanced Body Tracker</title>
+<title>HACKER BODY TRACKER 2.0</title>
 
-<!-- Tailwind -->
 <script src="https://cdn.tailwindcss.com"></script>
 
 <!-- MediaPipe -->
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+
+<style>
+  body { font-family: "Courier New", monospace; }
+  .scanlines::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: repeating-linear-gradient(
+      to bottom,
+      rgba(0,255,120,0.05),
+      rgba(0,255,120,0.05) 1px,
+      transparent 2px,
+      transparent 4px
+    );
+    pointer-events: none;
+    mix-blend-mode: overlay;
+  }
+  .glitch { animation: glitch 0.15s infinite; }
+  @keyframes glitch {
+    0% { transform: translate(0,0); }
+    20% { transform: translate(-1px,1px); }
+    40% { transform: translate(1px,-1px); }
+    60% { transform: translate(-1px,0); }
+    80% { transform: translate(1px,1px); }
+    100% { transform: translate(0,0); }
+  }
+</style>
 </head>
 
-<body class="bg-gray-900 text-white min-h-screen flex flex-col items-center justify-center">
+<body class="bg-black text-green-400 min-h-screen flex flex-col items-center justify-center">
 
-  <!-- POPUP -->
-  <div id="cameraPopup" class="fixed inset-0 bg-black/80 flex items-center justify-center z-50">
-    <div class="bg-gray-800 rounded-xl p-6 w-80 text-center shadow-xl border border-gray-700">
-      <h2 class="text-xl font-bold mb-3">📷 Povolení kamery</h2>
-      <p class="text-gray-300 mb-5">Pro pokračování je nutné povolit přístup ke kameře.</p>
-      <button id="enableCameraBtn" class="w-full bg-emerald-500 hover:bg-emerald-600 transition px-4 py-2 rounded-lg font-semibold">
-        Povolit kameru
-      </button>
-      <p id="cameraError" class="text-red-400 text-sm mt-3 hidden">Kamera nebyla povolena</p>
-    </div>
+<!-- POPUP -->
+<div id="cameraPopup" class="fixed inset-0 bg-black flex items-center justify-center z-50">
+  <div class="border border-green-500 p-6 w-96 text-center scanlines">
+    <h2 class="text-xl mb-3 glitch">ACCESS CAMERA</h2>
+    <p class="text-green-300 mb-5">GRANT VISUAL INPUT TO CONTINUE</p>
+    <button id="enableCameraBtn" class="border border-green-400 px-4 py-2 hover:bg-green-500 hover:text-black transition">
+      ENABLE
+    </button>
+    <p id="cameraError" class="text-red-500 mt-3 hidden">ACCESS DENIED</p>
+  </div>
+</div>
+
+<!-- APP -->
+<div id="app" class="hidden flex flex-col items-center">
+
+  <div class="mb-2 glitch text-sm">
+    SYSTEM STATUS: <span id="status">OFFLINE</span>
   </div>
 
-  <!-- APP -->
-  <div class="flex flex-col items-center hidden" id="app">
-    <h1 class="text-3xl font-bold mb-4">🧍 Advanced Body Tracker</h1>
+  <div class="relative w-[640px] h-[480px] border border-green-500 scanlines">
 
-    <div class="relative w-[640px] h-[480px] rounded-xl overflow-hidden shadow-xl border border-gray-700">
-      <video id="video" class="absolute inset-0 w-full h-full object-cover" autoplay muted playsinline></video>
-      <canvas id="canvas" class="absolute inset-0"></canvas>
+    <video id="video" class="absolute inset-0 w-full h-full object-cover brightness-150 contrast-150 grayscale"></video>
+    <canvas id="canvas" class="absolute inset-0"></canvas>
 
-      <!-- UI Panel -->
-      <div class="absolute top-2 left-2 bg-gray-800 bg-opacity-70 p-2 rounded-lg text-sm flex flex-col gap-1">
-        <div>FPS: <span id="fps">0</span></div>
-        <div>Status: <span id="status">Čekám...</span></div>
-        <div>Dřepy: <span id="squats">0</span></div>
-        <div>Ruce nahoru: <span id="handsUp">0</span></div>
-        <button id="nightVisionBtn" class="mt-1 px-2 py-1 bg-green-600 hover:bg-green-700 rounded text-xs font-semibold">Night Vision</button>
-      </div>
+    <!-- HUD Panel -->
+    <div class="absolute top-2 left-2 text-xs space-y-1">
+      <div>FPS: <span id="fps">0</span></div>
+      <div>SQUATS: <span id="squats">0</span></div>
+      <div>HANDS_UP: <span id="handsUp">0</span></div>
+      <div>LOG: <span id="log">SYSTEM INITIALIZING...</span></div>
     </div>
+
+    <button id="nightVisionBtn"
+      class="absolute bottom-2 right-2 text-xs border border-green-400 px-2 py-1 hover:bg-green-500 hover:text-black">
+      TOGGLE NV
+    </button>
+
+    <!-- Radar Mini-map -->
+    <canvas id="radar" class="absolute top-2 right-2 w-24 h-24 border border-green-400 rounded"></canvas>
   </div>
+</div>
 
-  <script>
-    const popup = document.getElementById("cameraPopup");
-    const btn = document.getElementById("enableCameraBtn");
-    const errorText = document.getElementById("cameraError");
-    const app = document.getElementById("app");
+<!-- Sound Effects -->
+<audio id="beep" src="https://actions.google.com/sounds/v1/cartoon/clang_and_wobble.ogg"></audio>
 
-    const video = document.getElementById("video");
-    const canvas = document.getElementById("canvas");
-    const ctx = canvas.getContext("2d");
+<script>
+const popup = document.getElementById("cameraPopup");
+const btn = document.getElementById("enableCameraBtn");
+const errorText = document.getElementById("cameraError");
+const app = document.getElementById("app");
 
-    const fpsElem = document.getElementById("fps");
-    const statusElem = document.getElementById("status");
-    const squatsElem = document.getElementById("squats");
-    const handsUpElem = document.getElementById("handsUp");
-    const nightVisionBtn = document.getElementById("nightVisionBtn");
+const video = document.getElementById("video");
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
 
-    let nightVision = false;
-    nightVisionBtn.addEventListener("click", () => {
-      nightVision = !nightVision;
-      nightVisionBtn.textContent = nightVision ? "Night Vision ON" : "Night Vision";
-    });
+const fpsElem = document.getElementById("fps");
+const statusElem = document.getElementById("status");
+const squatsElem = document.getElementById("squats");
+const handsUpElem = document.getElementById("handsUp");
+const logElem = document.getElementById("log");
+const nightVisionBtn = document.getElementById("nightVisionBtn");
 
-    canvas.width = 640;
-    canvas.height = 480;
+const radarCanvas = document.getElementById("radar");
+const radarCtx = radarCanvas.getContext("2d");
 
-    btn.addEventListener("click", async () => {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ video: true });
-        video.srcObject = stream;
+canvas.width = 640; canvas.height = 480;
+radarCanvas.width = 96; radarCanvas.height = 96;
 
-        popup.classList.add("hidden");
-        app.classList.remove("hidden");
+let nightVision = true;
+let squats = 0;
+let handsUp = 0;
+let squatDown = false;
 
-        startPose();
-      } catch (err) {
-        errorText.classList.remove("hidden");
-        console.error(err);
-      }
-    });
+const beep = document.getElementById("beep");
 
-    function startPose() {
-      const pose = new Pose({ locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}` });
-      pose.setOptions({ modelComplexity: 1, smoothLandmarks: true, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+btn.onclick = async () => {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+    video.srcObject = stream;
+    popup.classList.add("hidden");
+    app.classList.remove("hidden");
+    startPose();
+  } catch {
+    errorText.classList.remove("hidden");
+  }
+};
 
-      let lastTime = performance.now();
-      let squats = 0;
-      let handsUp = 0;
-      let squatDown = false;
+nightVisionBtn.onclick = () => nightVision = !nightVision;
 
-      pose.onResults((results) => {
-        // FPS
-        const now = performance.now();
-        const fps = Math.round(1000 / (now - lastTime));
-        lastTime = now;
-        fpsElem.textContent = fps;
+function updateRadar(landmarks){
+  radarCtx.clearRect(0,0,radarCanvas.width,radarCanvas.height);
+  radarCtx.strokeStyle = "#00ff88";
+  radarCtx.lineWidth = 1;
+  radarCtx.beginPath();
+  radarCtx.arc(48,48,40,0,2*Math.PI);
+  radarCtx.stroke();
+  if(!landmarks) return;
+  landmarks.forEach(p=>{
+    radarCtx.fillStyle="#00ff88";
+    radarCtx.fillRect(p.x*96-2,p.y*96-2,4,4);
+  });
+}
 
-        // Clear & draw
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(results.image, 0, 0, canvas.width, canvas.height);
+function startPose(){
+  statusElem.textContent="ONLINE";
 
-        if (nightVision) {
-          ctx.globalCompositeOperation = "source-in";
-          ctx.fillStyle = "rgba(0,255,50,0.3)";
-          ctx.fillRect(0, 0, canvas.width, canvas.height);
-          ctx.globalCompositeOperation = "source-over";
-        }
+  const pose = new Pose({locateFile:file=>`https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`});
+  pose.setOptions({modelComplexity:1,smoothLandmarks:true,minDetectionConfidence:0.5,minTrackingConfidence:0.5});
 
-        if (results.poseLandmarks) {
-          drawConnectors(ctx, results.poseLandmarks, POSE_CONNECTIONS, { color: "#00FFAA", lineWidth: 3 });
-          drawLandmarks(ctx, results.poseLandmarks, { color: "#FF0066", lineWidth: 2 });
-          statusElem.textContent = "Detekováno";
+  let lastTime = performance.now();
 
-          // Jednoduchá detekce dřepu
-          const leftHip = results.poseLandmarks[23].y;
-          const leftKnee = results.poseLandmarks[25].y;
-          if (!squatDown && leftHip - leftKnee < 0.1) { squatDown = true; }
-          if (squatDown && leftHip - leftKnee > 0.2) { squats++; squatDown = false; squatsElem.textContent = squats; }
+  pose.onResults(r=>{
+    const now = performance.now();
+    fpsElem.textContent = Math.round(1000/(now-lastTime));
+    lastTime=now;
 
-          // Ruce nahoru
-          const leftWrist = results.poseLandmarks[15].y;
-          const rightWrist = results.poseLandmarks[16].y;
-          const nose = results.poseLandmarks[0].y;
-          if (leftWrist < nose && rightWrist < nose) { handsUp++; handsUpElem.textContent = handsUp; }
-        } else {
-          statusElem.textContent = "Nedetekováno";
-        }
-      });
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    ctx.drawImage(r.image,0,0,canvas.width,canvas.height);
 
-      const camera = new Camera(video, { onFrame: async () => await pose.send({ image: video }), width: 640, height: 480 });
-      camera.start();
+    if(nightVision){
+      ctx.fillStyle="rgba(0,255,120,0.15)";
+      ctx.fillRect(0,0,canvas.width,canvas.height);
     }
-  </script>
+
+    if(r.poseLandmarks){
+      drawConnectors(ctx,r.poseLandmarks,POSE_CONNECTIONS,{color:"#00ff88",lineWidth:2});
+      drawLandmarks(ctx,r.poseLandmarks,{color:"#00ff88",radius:3});
+
+      // Squat detection
+      const hip=r.poseLandmarks[23].y;
+      const knee=r.poseLandmarks[25].y;
+      if(!squatDown && hip-knee<0.08) squatDown=true;
+      if(squatDown && hip-knee>0.2){squats++;squatDown=false;squatsElem.textContent=squats; beep.play(); logElem.textContent="SQUAT DETECTED";}
+      
+      // Hands up
+      const nose=r.poseLandmarks[0].y;
+      if(r.poseLandmarks[15].y<nose && r.poseLandmarks[16].y<nose){
+        handsUp++; handsUpElem.textContent=handsUp; beep.play(); logElem.textContent="HANDS UP DETECTED";
+      }
+
+      updateRadar(r.poseLandmarks);
+    }else{
+      logElem.textContent="TRACKING LOST";
+    }
+  });
+
+  const cam=new Camera(video,{onFrame:async()=>await pose.send({image:video}),width:640,height:480});
+  cam.start();
+}
+</script>
 
 </body>
 </html>
