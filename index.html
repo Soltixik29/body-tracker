@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <title>Body Tracker</title>
 
-  <!-- Tailwind CDN -->
+  <!-- Tailwind -->
   <script src="https://cdn.tailwindcss.com"></script>
 
   <!-- MediaPipe -->
@@ -13,20 +13,43 @@
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
 </head>
 
-<body class="bg-gray-900 text-white min-h-screen flex flex-col items-center justify-center">
+<body class="bg-gray-900 text-white min-h-screen flex items-center justify-center">
 
-  <h1 class="text-3xl font-bold mb-4">📷 Body Tracker (MediaPipe)</h1>
-
-  <div class="relative w-[640px] h-[480px] rounded-xl overflow-hidden shadow-xl border border-gray-700">
-    <video id="video" class="absolute top-0 left-0 w-full h-full object-cover" autoplay muted playsinline></video>
-    <canvas id="canvas" class="absolute top-0 left-0 w-full h-full"></canvas>
+  <!-- POPUP -->
+  <div id="cameraPopup" class="fixed inset-0 bg-black/80 flex items-center justify-center z-50">
+    <div class="bg-gray-800 rounded-xl p-6 w-80 text-center shadow-xl border border-gray-700">
+      <h2 class="text-xl font-bold mb-3">📷 Povolení kamery</h2>
+      <p class="text-gray-300 mb-5">
+        Pro pokračování je nutné povolit přístup ke kameře.
+      </p>
+      <button
+        id="enableCameraBtn"
+        class="w-full bg-emerald-500 hover:bg-emerald-600 transition px-4 py-2 rounded-lg font-semibold"
+      >
+        Povolit kameru
+      </button>
+      <p id="cameraError" class="text-red-400 text-sm mt-3 hidden">
+        Kamera nebyla povolena
+      </p>
+    </div>
   </div>
 
-  <p class="mt-4 text-gray-400 text-sm">
-    Povolit kameru v prohlížeči
-  </p>
+  <!-- APP -->
+  <div class="flex flex-col items-center hidden" id="app">
+    <h1 class="text-3xl font-bold mb-4">🧍 Body Tracker</h1>
+
+    <div class="relative w-[640px] h-[480px] rounded-xl overflow-hidden shadow-xl border border-gray-700">
+      <video id="video" class="absolute inset-0 w-full h-full object-cover" autoplay muted playsinline></video>
+      <canvas id="canvas" class="absolute inset-0"></canvas>
+    </div>
+  </div>
 
   <script>
+    const popup = document.getElementById("cameraPopup");
+    const btn = document.getElementById("enableCameraBtn");
+    const errorText = document.getElementById("cameraError");
+    const app = document.getElementById("app");
+
     const video = document.getElementById("video");
     const canvas = document.getElementById("canvas");
     const ctx = canvas.getContext("2d");
@@ -34,44 +57,62 @@
     canvas.width = 640;
     canvas.height = 480;
 
-    const pose = new Pose({
-      locateFile: (file) =>
-        `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`,
-    });
+    btn.addEventListener("click", async () => {
+      try {
+        // vyžádání kamery (spustí systémový popup)
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+        video.srcObject = stream;
 
-    pose.setOptions({
-      modelComplexity: 1,
-      smoothLandmarks: true,
-      enableSegmentation: false,
-      minDetectionConfidence: 0.5,
-      minTrackingConfidence: 0.5,
-    });
+        popup.classList.add("hidden");
+        app.classList.remove("hidden");
 
-    pose.onResults((results) => {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(results.image, 0, 0, canvas.width, canvas.height);
-
-      if (results.poseLandmarks) {
-        drawConnectors(ctx, results.poseLandmarks, POSE_CONNECTIONS, {
-          color: "#00FFAA",
-          lineWidth: 3,
-        });
-        drawLandmarks(ctx, results.poseLandmarks, {
-          color: "#FF0066",
-          lineWidth: 2,
-        });
+        startPose();
+      } catch (err) {
+        errorText.classList.remove("hidden");
+        console.error(err);
       }
     });
 
-    const camera = new Camera(video, {
-      onFrame: async () => {
-        await pose.send({ image: video });
-      },
-      width: 640,
-      height: 480,
-    });
+    function startPose() {
+      const pose = new Pose({
+        locateFile: (file) =>
+          `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`,
+      });
 
-    camera.start();
+      pose.setOptions({
+        modelComplexity: 1,
+        smoothLandmarks: true,
+        minDetectionConfidence: 0.5,
+        minTrackingConfidence: 0.5,
+      });
+
+      pose.onResults((results) => {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(results.image, 0, 0, canvas.width, canvas.height);
+
+        if (results.poseLandmarks) {
+          drawConnectors(ctx, results.poseLandmarks, POSE_CONNECTIONS, {
+            color: "#00FFAA",
+            lineWidth: 3,
+          });
+          drawLandmarks(ctx, results.poseLandmarks, {
+            color: "#FF0066",
+            lineWidth: 2,
+          });
+        }
+      });
+
+      const camera = new Camera(video, {
+        onFrame: async () => {
+          await pose.send({ image: video });
+        },
+        width: 640,
+        height: 480,
+      });
+
+      camera.start();
+    }
   </script>
+
 </body>
 </html>
