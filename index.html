@@ -1,46 +1,48 @@
 <!DOCTYPE html>
 <html lang="cs">
 <head>
-  <meta charset="UTF-8" />
-  <title>Body Tracker</title>
+<meta charset="UTF-8" />
+<title>Advanced Body Tracker</title>
 
-  <!-- Tailwind -->
-  <script src="https://cdn.tailwindcss.com"></script>
+<!-- Tailwind -->
+<script src="https://cdn.tailwindcss.com"></script>
 
-  <!-- MediaPipe -->
-  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+<!-- MediaPipe -->
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
 </head>
 
-<body class="bg-gray-900 text-white min-h-screen flex items-center justify-center">
+<body class="bg-gray-900 text-white min-h-screen flex flex-col items-center justify-center">
 
   <!-- POPUP -->
   <div id="cameraPopup" class="fixed inset-0 bg-black/80 flex items-center justify-center z-50">
     <div class="bg-gray-800 rounded-xl p-6 w-80 text-center shadow-xl border border-gray-700">
       <h2 class="text-xl font-bold mb-3">📷 Povolení kamery</h2>
-      <p class="text-gray-300 mb-5">
-        Pro pokračování je nutné povolit přístup ke kameře.
-      </p>
-      <button
-        id="enableCameraBtn"
-        class="w-full bg-emerald-500 hover:bg-emerald-600 transition px-4 py-2 rounded-lg font-semibold"
-      >
+      <p class="text-gray-300 mb-5">Pro pokračování je nutné povolit přístup ke kameře.</p>
+      <button id="enableCameraBtn" class="w-full bg-emerald-500 hover:bg-emerald-600 transition px-4 py-2 rounded-lg font-semibold">
         Povolit kameru
       </button>
-      <p id="cameraError" class="text-red-400 text-sm mt-3 hidden">
-        Kamera nebyla povolena
-      </p>
+      <p id="cameraError" class="text-red-400 text-sm mt-3 hidden">Kamera nebyla povolena</p>
     </div>
   </div>
 
   <!-- APP -->
   <div class="flex flex-col items-center hidden" id="app">
-    <h1 class="text-3xl font-bold mb-4">🧍 Body Tracker</h1>
+    <h1 class="text-3xl font-bold mb-4">🧍 Advanced Body Tracker</h1>
 
     <div class="relative w-[640px] h-[480px] rounded-xl overflow-hidden shadow-xl border border-gray-700">
       <video id="video" class="absolute inset-0 w-full h-full object-cover" autoplay muted playsinline></video>
       <canvas id="canvas" class="absolute inset-0"></canvas>
+
+      <!-- UI Panel -->
+      <div class="absolute top-2 left-2 bg-gray-800 bg-opacity-70 p-2 rounded-lg text-sm flex flex-col gap-1">
+        <div>FPS: <span id="fps">0</span></div>
+        <div>Status: <span id="status">Čekám...</span></div>
+        <div>Dřepy: <span id="squats">0</span></div>
+        <div>Ruce nahoru: <span id="handsUp">0</span></div>
+        <button id="nightVisionBtn" class="mt-1 px-2 py-1 bg-green-600 hover:bg-green-700 rounded text-xs font-semibold">Night Vision</button>
+      </div>
     </div>
   </div>
 
@@ -54,12 +56,23 @@
     const canvas = document.getElementById("canvas");
     const ctx = canvas.getContext("2d");
 
+    const fpsElem = document.getElementById("fps");
+    const statusElem = document.getElementById("status");
+    const squatsElem = document.getElementById("squats");
+    const handsUpElem = document.getElementById("handsUp");
+    const nightVisionBtn = document.getElementById("nightVisionBtn");
+
+    let nightVision = false;
+    nightVisionBtn.addEventListener("click", () => {
+      nightVision = !nightVision;
+      nightVisionBtn.textContent = nightVision ? "Night Vision ON" : "Night Vision";
+    });
+
     canvas.width = 640;
     canvas.height = 480;
 
     btn.addEventListener("click", async () => {
       try {
-        // vyžádání kamery (spustí systémový popup)
         const stream = await navigator.mediaDevices.getUserMedia({ video: true });
         video.srcObject = stream;
 
@@ -74,42 +87,54 @@
     });
 
     function startPose() {
-      const pose = new Pose({
-        locateFile: (file) =>
-          `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`,
-      });
+      const pose = new Pose({ locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}` });
+      pose.setOptions({ modelComplexity: 1, smoothLandmarks: true, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
 
-      pose.setOptions({
-        modelComplexity: 1,
-        smoothLandmarks: true,
-        minDetectionConfidence: 0.5,
-        minTrackingConfidence: 0.5,
-      });
+      let lastTime = performance.now();
+      let squats = 0;
+      let handsUp = 0;
+      let squatDown = false;
 
       pose.onResults((results) => {
+        // FPS
+        const now = performance.now();
+        const fps = Math.round(1000 / (now - lastTime));
+        lastTime = now;
+        fpsElem.textContent = fps;
+
+        // Clear & draw
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(results.image, 0, 0, canvas.width, canvas.height);
 
+        if (nightVision) {
+          ctx.globalCompositeOperation = "source-in";
+          ctx.fillStyle = "rgba(0,255,50,0.3)";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.globalCompositeOperation = "source-over";
+        }
+
         if (results.poseLandmarks) {
-          drawConnectors(ctx, results.poseLandmarks, POSE_CONNECTIONS, {
-            color: "#00FFAA",
-            lineWidth: 3,
-          });
-          drawLandmarks(ctx, results.poseLandmarks, {
-            color: "#FF0066",
-            lineWidth: 2,
-          });
+          drawConnectors(ctx, results.poseLandmarks, POSE_CONNECTIONS, { color: "#00FFAA", lineWidth: 3 });
+          drawLandmarks(ctx, results.poseLandmarks, { color: "#FF0066", lineWidth: 2 });
+          statusElem.textContent = "Detekováno";
+
+          // Jednoduchá detekce dřepu
+          const leftHip = results.poseLandmarks[23].y;
+          const leftKnee = results.poseLandmarks[25].y;
+          if (!squatDown && leftHip - leftKnee < 0.1) { squatDown = true; }
+          if (squatDown && leftHip - leftKnee > 0.2) { squats++; squatDown = false; squatsElem.textContent = squats; }
+
+          // Ruce nahoru
+          const leftWrist = results.poseLandmarks[15].y;
+          const rightWrist = results.poseLandmarks[16].y;
+          const nose = results.poseLandmarks[0].y;
+          if (leftWrist < nose && rightWrist < nose) { handsUp++; handsUpElem.textContent = handsUp; }
+        } else {
+          statusElem.textContent = "Nedetekováno";
         }
       });
 
-      const camera = new Camera(video, {
-        onFrame: async () => {
-          await pose.send({ image: video });
-        },
-        width: 640,
-        height: 480,
-      });
-
+      const camera = new Camera(video, { onFrame: async () => await pose.send({ image: video }), width: 640, height: 480 });
       camera.start();
     }
   </script>
