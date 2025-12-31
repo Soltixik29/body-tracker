@@ -2,195 +2,163 @@
 <html lang="cs">
 <head>
 <meta charset="UTF-8" />
-<title>HACKER BODY TRACKER 2.0</title>
+<title>AI SURVEILLANCE SYSTEM</title>
 
 <script src="https://cdn.tailwindcss.com"></script>
 
 <!-- MediaPipe -->
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
 
 <style>
-  body { font-family: "Courier New", monospace; }
-  .scanlines::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: repeating-linear-gradient(
-      to bottom,
-      rgba(0,255,120,0.05),
-      rgba(0,255,120,0.05) 1px,
-      transparent 2px,
-      transparent 4px
-    );
-    pointer-events: none;
-    mix-blend-mode: overlay;
-  }
-  .glitch { animation: glitch 0.15s infinite; }
-  @keyframes glitch {
-    0% { transform: translate(0,0); }
-    20% { transform: translate(-1px,1px); }
-    40% { transform: translate(1px,-1px); }
-    60% { transform: translate(-1px,0); }
-    80% { transform: translate(1px,1px); }
-    100% { transform: translate(0,0); }
-  }
+body { font-family: "Courier New", monospace; }
+.scanlines::before {
+  content:""; position:absolute; inset:0;
+  background:repeating-linear-gradient(
+    to bottom,
+    rgba(0,255,120,.04),
+    rgba(0,255,120,.04) 1px,
+    transparent 2px,
+    transparent 4px);
+  pointer-events:none;
+}
+.glitch { animation: glitch .15s infinite; }
+@keyframes glitch {
+  0%{transform:translate(0,0)}
+  25%{transform:translate(-1px,1px)}
+  50%{transform:translate(1px,-1px)}
+  75%{transform:translate(-1px,0)}
+}
 </style>
 </head>
 
-<body class="bg-black text-green-400 min-h-screen flex flex-col items-center justify-center">
+<body class="bg-black text-green-400 min-h-screen flex items-center justify-center">
 
 <!-- POPUP -->
-<div id="cameraPopup" class="fixed inset-0 bg-black flex items-center justify-center z-50">
-  <div class="border border-green-500 p-6 w-96 text-center scanlines">
-    <h2 class="text-xl mb-3 glitch">ACCESS CAMERA</h2>
-    <p class="text-green-300 mb-5">GRANT VISUAL INPUT TO CONTINUE</p>
-    <button id="enableCameraBtn" class="border border-green-400 px-4 py-2 hover:bg-green-500 hover:text-black transition">
-      ENABLE
-    </button>
-    <p id="cameraError" class="text-red-500 mt-3 hidden">ACCESS DENIED</p>
+<div id="popup" class="fixed inset-0 bg-black flex items-center justify-center z-50">
+  <div class="border border-green-500 p-6 text-center scanlines w-96">
+    <div class="glitch text-xl mb-3">AI SURVEILLANCE</div>
+    <p class="mb-4">GRANT CAMERA ACCESS</p>
+    <button id="startBtn" class="border px-4 py-2 hover:bg-green-500 hover:text-black">ENABLE</button>
   </div>
 </div>
 
-<!-- APP -->
 <div id="app" class="hidden flex flex-col items-center">
-
-  <div class="mb-2 glitch text-sm">
-    SYSTEM STATUS: <span id="status">OFFLINE</span>
+  <div class="glitch text-sm mb-2">
+    SYSTEM: <span id="system">OFFLINE</span>
   </div>
 
   <div class="relative w-[640px] h-[480px] border border-green-500 scanlines">
-
-    <video id="video" class="absolute inset-0 w-full h-full object-cover brightness-150 contrast-150 grayscale"></video>
+    <video id="video" class="absolute inset-0 w-full h-full object-cover grayscale brightness-150 contrast-150"></video>
     <canvas id="canvas" class="absolute inset-0"></canvas>
 
-    <!-- HUD Panel -->
+    <!-- HUD -->
     <div class="absolute top-2 left-2 text-xs space-y-1">
       <div>FPS: <span id="fps">0</span></div>
-      <div>SQUATS: <span id="squats">0</span></div>
-      <div>HANDS_UP: <span id="handsUp">0</span></div>
-      <div>LOG: <span id="log">SYSTEM INITIALIZING...</span></div>
+      <div>EMOTION: <span id="emotion">UNKNOWN</span></div>
+      <div>CONFIDENCE: <span id="confidence">0%</span></div>
+      <div>ALERT: <span id="alert">NONE</span></div>
+      <div>LOG: <span id="log">INITIALIZING...</span></div>
     </div>
 
-    <button id="nightVisionBtn"
-      class="absolute bottom-2 right-2 text-xs border border-green-400 px-2 py-1 hover:bg-green-500 hover:text-black">
-      TOGGLE NV
-    </button>
-
-    <!-- Radar Mini-map -->
-    <canvas id="radar" class="absolute top-2 right-2 w-24 h-24 border border-green-400 rounded"></canvas>
+    <!-- Radar -->
+    <canvas id="radar" class="absolute top-2 right-2 w-24 h-24 border border-green-400"></canvas>
   </div>
 </div>
 
-<!-- Sound Effects -->
-<audio id="beep" src="https://actions.google.com/sounds/v1/cartoon/clang_and_wobble.ogg"></audio>
+<audio id="beep" src="https://actions.google.com/sounds/v1/alarms/beep_short.ogg"></audio>
 
 <script>
-const popup = document.getElementById("cameraPopup");
-const btn = document.getElementById("enableCameraBtn");
-const errorText = document.getElementById("cameraError");
-const app = document.getElementById("app");
-
 const video = document.getElementById("video");
 const canvas = document.getElementById("canvas");
 const ctx = canvas.getContext("2d");
 
-const fpsElem = document.getElementById("fps");
-const statusElem = document.getElementById("status");
-const squatsElem = document.getElementById("squats");
-const handsUpElem = document.getElementById("handsUp");
-const logElem = document.getElementById("log");
-const nightVisionBtn = document.getElementById("nightVisionBtn");
+const radar = document.getElementById("radar");
+const rctx = radar.getContext("2d");
 
-const radarCanvas = document.getElementById("radar");
-const radarCtx = radarCanvas.getContext("2d");
-
-canvas.width = 640; canvas.height = 480;
-radarCanvas.width = 96; radarCanvas.height = 96;
-
-let nightVision = true;
-let squats = 0;
-let handsUp = 0;
-let squatDown = false;
-
+const fpsEl = fps.textContent;
+const emotionEl = document.getElementById("emotion");
+const confidenceEl = document.getElementById("confidence");
+const alertEl = document.getElementById("alert");
+const logEl = document.getElementById("log");
+const systemEl = document.getElementById("system");
 const beep = document.getElementById("beep");
 
-btn.onclick = async () => {
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({ video: true });
-    video.srcObject = stream;
-    popup.classList.add("hidden");
-    app.classList.remove("hidden");
-    startPose();
-  } catch {
-    errorText.classList.remove("hidden");
-  }
+canvas.width = 640; canvas.height = 480;
+radar.width = 96; radar.height = 96;
+
+document.getElementById("startBtn").onclick = async () => {
+  const stream = await navigator.mediaDevices.getUserMedia({video:true});
+  video.srcObject = stream;
+  popup.classList.add("hidden");
+  app.classList.remove("hidden");
+  systemEl.textContent = "ONLINE";
+  startAI();
 };
 
-nightVisionBtn.onclick = () => nightVision = !nightVision;
-
-function updateRadar(landmarks){
-  radarCtx.clearRect(0,0,radarCanvas.width,radarCanvas.height);
-  radarCtx.strokeStyle = "#00ff88";
-  radarCtx.lineWidth = 1;
-  radarCtx.beginPath();
-  radarCtx.arc(48,48,40,0,2*Math.PI);
-  radarCtx.stroke();
-  if(!landmarks) return;
-  landmarks.forEach(p=>{
-    radarCtx.fillStyle="#00ff88";
-    radarCtx.fillRect(p.x*96-2,p.y*96-2,4,4);
+function drawRadar(points){
+  rctx.clearRect(0,0,96,96);
+  rctx.strokeStyle="#00ff88";
+  rctx.beginPath();
+  rctx.arc(48,48,40,0,2*Math.PI);
+  rctx.stroke();
+  points?.forEach(p=>{
+    rctx.fillRect(p.x*96-1,p.y*96-1,2,2);
   });
 }
 
-function startPose(){
-  statusElem.textContent="ONLINE";
+/* ========= FACE EMOTION HEURISTICS ========= */
+function detectEmotion(face){
+  const mouthOpen = Math.abs(face[13].y - face[14].y);
+  const brow = face[105].y - face[159].y;
 
-  const pose = new Pose({locateFile:file=>`https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`});
-  pose.setOptions({modelComplexity:1,smoothLandmarks:true,minDetectionConfidence:0.5,minTrackingConfidence:0.5});
+  if(mouthOpen > 0.05) return ["SURPRISED",90];
+  if(brow < -0.015) return ["ANGRY",80];
+  if(face[61].y < face[0].y) return ["HAPPY",85];
+  return ["NEUTRAL",70];
+}
 
-  let lastTime = performance.now();
+function startAI(){
+  const pose = new Pose({locateFile:f=>`https://cdn.jsdelivr.net/npm/@mediapipe/pose/${f}`});
+  const face = new FaceMesh({locateFile:f=>`https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${f}`});
+
+  pose.setOptions({modelComplexity:1});
+  face.setOptions({maxNumFaces:1, refineLandmarks:true});
+
+  face.onResults(f=>{
+    if(!f.multiFaceLandmarks) return;
+    const [emo,conf] = detectEmotion(f.multiFaceLandmarks[0]);
+    emotionEl.textContent = emo;
+    confidenceEl.textContent = conf+"%";
+    alertEl.textContent = emo !== "NEUTRAL" ? "EMOTION FLAG" : "NONE";
+    logEl.textContent = "EMOTION DETECTED: "+emo;
+    beep.play();
+  });
 
   pose.onResults(r=>{
-    const now = performance.now();
-    fpsElem.textContent = Math.round(1000/(now-lastTime));
-    lastTime=now;
-
-    ctx.clearRect(0,0,canvas.width,canvas.height);
-    ctx.drawImage(r.image,0,0,canvas.width,canvas.height);
-
-    if(nightVision){
-      ctx.fillStyle="rgba(0,255,120,0.15)";
-      ctx.fillRect(0,0,canvas.width,canvas.height);
-    }
+    ctx.clearRect(0,0,640,480);
+    ctx.drawImage(r.image,0,0,640,480);
+    ctx.fillStyle="rgba(0,255,120,.15)";
+    ctx.fillRect(0,0,640,480);
 
     if(r.poseLandmarks){
-      drawConnectors(ctx,r.poseLandmarks,POSE_CONNECTIONS,{color:"#00ff88",lineWidth:2});
-      drawLandmarks(ctx,r.poseLandmarks,{color:"#00ff88",radius:3});
-
-      // Squat detection
-      const hip=r.poseLandmarks[23].y;
-      const knee=r.poseLandmarks[25].y;
-      if(!squatDown && hip-knee<0.08) squatDown=true;
-      if(squatDown && hip-knee>0.2){squats++;squatDown=false;squatsElem.textContent=squats; beep.play(); logElem.textContent="SQUAT DETECTED";}
-      
-      // Hands up
-      const nose=r.poseLandmarks[0].y;
-      if(r.poseLandmarks[15].y<nose && r.poseLandmarks[16].y<nose){
-        handsUp++; handsUpElem.textContent=handsUp; beep.play(); logElem.textContent="HANDS UP DETECTED";
-      }
-
-      updateRadar(r.poseLandmarks);
-    }else{
-      logElem.textContent="TRACKING LOST";
+      drawConnectors(ctx,r.poseLandmarks,POSE_CONNECTIONS,{color:"#00ff88"});
+      drawLandmarks(ctx,r.poseLandmarks,{color:"#00ff88",radius:2});
+      drawRadar(r.poseLandmarks);
     }
   });
 
-  const cam=new Camera(video,{onFrame:async()=>await pose.send({image:video}),width:640,height:480});
+  const cam = new Camera(video,{
+    onFrame:async()=>{
+      await pose.send({image:video});
+      await face.send({image:video});
+    },
+    width:640,height:480
+  });
   cam.start();
 }
 </script>
-
 </body>
 </html>
